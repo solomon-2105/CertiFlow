@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { currentUser, requireAuth, requireRole } from '../lib/auth';
 import { prisma } from '../lib/db';
 import { HttpError, wrap } from '../lib/errors';
+import { approveBatch, rejectBatch, sendBackBatch } from '../services/approvals';
 import { createBatch, getScopedBatch, replaceCandidates, scopeWhere, submitBatch } from '../services/batches';
 import { parseUpload } from '../services/upload';
 
@@ -16,6 +17,8 @@ const upload = multer({
 });
 
 const createSchema = z.object({ courseName: z.string().trim().min(2).max(120) });
+const reasonSchema = z.object({ reason: z.string().trim().min(3).max(500) });
+const reviewers = requireRole('DISTRICT_OFFICER', 'QUALITY', 'STATE');
 
 router.post(
   '/',
@@ -85,6 +88,35 @@ router.post(
   requireRole('CENTRE'),
   wrap(async (req, res) => {
     const result = await submitBatch(currentUser(req), req.params.id, req.requestId);
+    res.json(result);
+  }),
+);
+
+router.post(
+  '/:id/approve',
+  reviewers,
+  wrap(async (req, res) => {
+    const result = await approveBatch(currentUser(req), req.params.id, req.requestId);
+    res.json(result);
+  }),
+);
+
+router.post(
+  '/:id/reject',
+  reviewers,
+  wrap(async (req, res) => {
+    const { reason } = reasonSchema.parse(req.body);
+    const result = await rejectBatch(currentUser(req), req.params.id, reason, req.requestId);
+    res.json(result);
+  }),
+);
+
+router.post(
+  '/:id/send-back',
+  reviewers,
+  wrap(async (req, res) => {
+    const { reason } = reasonSchema.parse(req.body);
+    const result = await sendBackBatch(currentUser(req), req.params.id, reason, req.requestId);
     res.json(result);
   }),
 );
