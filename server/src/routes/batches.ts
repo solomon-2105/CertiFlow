@@ -111,6 +111,31 @@ router.post(
   }),
 );
 
+router.get(
+  '/:id',
+  wrap(async (req, res) => {
+    const batch = await getScopedBatch(currentUser(req), req.params.id);
+    const deliveryScope = { certificate: { batchId: batch.id } };
+    const [candidates, approvals, audit, deliveryGroups, attemptSum] = await Promise.all([
+      prisma.candidate.findMany({ where: { batchId: batch.id }, orderBy: { name: 'asc' } }),
+      prisma.approval.findMany({ where: { batchId: batch.id }, orderBy: { createdAt: 'asc' } }),
+      prisma.auditLog.findMany({ where: { batchId: batch.id }, orderBy: { id: 'asc' } }),
+      prisma.delivery.groupBy({ by: ['status'], where: deliveryScope, _count: { _all: true } }),
+      prisma.delivery.aggregate({ where: deliveryScope, _sum: { attempts: true } }),
+    ]);
+    const delivery = { SENT: 0, PENDING: 0, FAILED: 0, attempts: attemptSum._sum.attempts ?? 0 };
+    for (const g of deliveryGroups) delivery[g.status] = g._count._all;
+    res.json({
+      batch,
+      candidates,
+      approvals,
+      // BigInt cannot be serialised to JSON, so ids go out as strings.
+      audit: audit.map((a) => ({ ...a, id: a.id.toString() })),
+      delivery,
+    });
+  }),
+);
+
 router.post(
   '/:id/send-back',
   reviewers,
@@ -120,5 +145,4 @@ router.post(
     res.json(result);
   }),
 );
-
 export default router;
