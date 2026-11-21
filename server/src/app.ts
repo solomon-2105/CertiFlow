@@ -9,6 +9,8 @@ import { HttpError } from './lib/errors';
 import { logger } from './lib/logger';
 import authRoutes from './routes/auth';
 import batchRoutes from './routes/batches';
+import certificateRoutes from './routes/certificates';
+import { pagesRouter, publicApiRouter } from './routes/public';
 
 export const app = express();
 
@@ -33,11 +35,13 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/batches', batchRoutes);
+app.use('/api/certificates', certificateRoutes);
+app.use('/api', publicApiRouter);
+app.use(pagesRouter);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'not_found' });
 });
-
 // Error handler: must keep all four parameters or Express will not treat it as one.
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof HttpError) {

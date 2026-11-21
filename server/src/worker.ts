@@ -4,6 +4,7 @@ import { logger } from './lib/logger';
 import { redisConnection } from './lib/redis';
 import { deliverCertificate, issueBatch } from './services/issuance';
 import { pollOutboxOnce } from './services/outbox';
+import { escalateStuckBatches } from './services/escalation';
 
 const connection = redisConnection();
 const issueQueue = new Queue('issue', { connection });
@@ -85,3 +86,18 @@ process.on('SIGINT', shutdown);
 
 logger.info('worker started');
 void pollLoop();
+
+const SLA_SECONDS = Number(process.env.SLA_SECONDS ?? 120);
+
+async function escalationLoop(): Promise<void> {
+  while (!stopping) {
+    try {
+      const ids = await escalateStuckBatches(SLA_SECONDS);
+      if (ids.length > 0) logger.warn({ batchIds: ids }, 'batches escalated');
+    } catch (err) {
+      logger.error({ err }, 'escalation failed');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 30_000));
+  }
+}
+void escalationLoop();

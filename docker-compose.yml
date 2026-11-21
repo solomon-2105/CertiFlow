@@ -8,7 +8,7 @@ x-server-env: &server-env
   CERT_DIR: /data/certs
   SLA_SECONDS: "120"
   BIG_BATCH_THRESHOLD: "50"
-  PUBLIC_BASE_URL: http://localhost:8080
+  PUBLIC_BASE_URL: http://localhost:4000
 
 services:
   postgres:
