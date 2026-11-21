@@ -1,0 +1,91 @@
+x-server-env: &server-env
+  DATABASE_URL: postgresql://certiflow:certiflow@postgres:5432/certiflow
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: dev-only-change-me
+  LINK_SECRET: dev-only-change-me-too
+  DEMO_MODE: "true"
+  WHATSAPP_URL: http://whatsapp-mock:5000
+  CERT_DIR: /data/certs
+  SLA_SECONDS: "120"
+  BIG_BATCH_THRESHOLD: "50"
+  PUBLIC_BASE_URL: http://localhost:8080
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: certiflow
+      POSTGRES_PASSWORD: certiflow
+      POSTGRES_DB: certiflow
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U certiflow -d certiflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  whatsapp-mock:
+    build: ./whatsapp-mock
+    environment:
+      FAIL_RATE: "0.3"
+      TIMEOUT_RATE: "0.1"
+    ports:
+      - "5000:5000"
+
+  migrate:
+    build: ./server
+    command: sh -c "npx prisma migrate deploy && node dist/seed.js"
+    environment: *server-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ./server
+    command: node dist/api.js
+    environment: *server-env
+    ports:
+      - "4000:4000"
+    volumes:
+      - certs:/data/certs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: ./server
+    command: node dist/worker.js
+    environment: *server-env
+    volumes:
+      - certs:/data/certs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      whatsapp-mock:
+        condition: service_started
+
+volumes:
+  pgdata:
+  redisdata:
+  certs:

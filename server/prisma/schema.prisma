@@ -1,0 +1,165 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CENTRE
+  DISTRICT_OFFICER
+  QUALITY
+  STATE
+}
+
+enum BatchStatus {
+  DRAFT
+  DISTRICT_REVIEW
+  QUALITY_REVIEW
+  STATE_REVIEW
+  ISSUING
+  ISSUED
+  SENT_BACK
+  REJECTED
+}
+
+enum Stage {
+  DISTRICT
+  QUALITY
+  STATE
+}
+
+enum CertStatus {
+  VALID
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model District {
+  id      String   @id
+  name    String
+  centres Centre[]
+  users   User[]
+}
+
+model Centre {
+  id         String   @id
+  name       String
+  districtId String
+  district   District @relation(fields: [districtId], references: [id])
+  users      User[]
+  batches    Batch[]
+}
+
+model User {
+  id         String    @id
+  name       String
+  role       Role
+  districtId String?
+  district   District? @relation(fields: [districtId], references: [id])
+  centreId   String?
+  centre     Centre?   @relation(fields: [centreId], references: [id])
+}
+
+model Batch {
+  id             String      @id @default(cuid())
+  centreId       String
+  centre         Centre      @relation(fields: [centreId], references: [id])
+  districtId     String
+  courseName     String
+  status         BatchStatus @default(DRAFT)
+  round          Int         @default(1)
+  isBig          Boolean     @default(false)
+  stageEnteredAt DateTime    @default(now())
+  escalatedRound Int         @default(0)
+  sendBackReason String?
+  createdAt      DateTime    @default(now())
+  candidates     Candidate[]
+  approvals      Approval[]
+
+  @@index([districtId, status])
+  @@index([centreId])
+}
+
+model Candidate {
+  id          String       @id @default(cuid())
+  batchId     String
+  batch       Batch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  name        String
+  phone       String
+  score       Int
+  certificate Certificate?
+
+  @@unique([batchId, phone])
+}
+
+model Approval {
+  id        String   @id @default(cuid())
+  batchId   String
+  batch     Batch    @relation(fields: [batchId], references: [id])
+  round     Int
+  stage     Stage
+  officerId String
+  createdAt DateTime @default(now())
+
+  @@unique([batchId, round, stage, officerId])
+}
+
+model Certificate {
+  id            String     @id @default(cuid())
+  seq           Int        @unique @default(autoincrement())
+  number        String?    @unique
+  candidateId   String     @unique
+  candidate     Candidate  @relation(fields: [candidateId], references: [id])
+  batchId       String
+  status        CertStatus @default(VALID)
+  issuedAt      DateTime   @default(now())
+  cancelledAt   DateTime?
+  cancelReason  String?
+  cancelledById String?
+  delivery      Delivery?
+}
+
+model Delivery {
+  id            String         @id @default(cuid())
+  certificateId String         @unique
+  certificate   Certificate    @relation(fields: [certificateId], references: [id])
+  status        DeliveryStatus @default(PENDING)
+  attempts      Int            @default(0)
+  lastError     String?
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  at         DateTime @default(now())
+  actorId    String?
+  actorRole  String?
+  action     String
+  entityType String
+  entityId   String
+  batchId    String?
+  fromStatus String?
+  toStatus   String?
+  reason     String?
+  requestId  String?
+
+  @@index([batchId, at])
+  @@index([entityType, entityId])
+}
+
+model OutboxEvent {
+  id          BigInt    @id @default(autoincrement())
+  topic       String
+  payload     Json
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+
+  @@index([publishedAt])
+}
